@@ -2,7 +2,7 @@ import { get, put } from '@vercel/blob';
 import { appHandlers } from './handlers.js';
 
 export const handlers = appHandlers({
-  password: process.env.PERMIT_ADMIN_PASSWORD,
+  getPassword: () => process.env.PERMIT_ADMIN_PASSWORD,
   storage: {
     async read(path) {
       const file = await get(path, { access: 'private' });

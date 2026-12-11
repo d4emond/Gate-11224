@@ -14,7 +14,7 @@ Local links open on the computer running the app. Published test copies live in 
 
 1. Import this GitHub repo in Vercel and select the **Vite** framework preset. Keep the repo root as the project root.
 2. In **Settings → Environment Variables**, set the server-side `PERMIT_ADMIN_PASSWORD` variable for **Production**. Use a long random passphrase and keep it private.
-3. Create and connect a **private Vercel Blob** store to the project in **Storage**. It supplies `BLOB_READ_WRITE_TOKEN` for production storage.
+3. Create and connect a **private Vercel Blob** store to the project in **Storage**. Use the default project authentication with `BLOB_STORE_ID` and Vercel OIDC.
 4. Deploy or redeploy. Use the production project URL to publish links guests can open without a Vercel account.
 
 [Vite on Vercel](https://vercel.com/docs/frameworks/frontend/vite) · [Private Vercel Blob](https://vercel.com/docs/vercel-blob/private-storage)

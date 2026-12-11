@@ -13,26 +13,34 @@ function equal(first, second) {
   return timingSafeEqual(digest(first), digest(second));
 }
 
-export function appHandlers({ storage, password, secure = true }) {
+function passwordIssue(password) {
+  if (!password) return 'The admin passphrase is missing from this deployment. Set PERMIT_ADMIN_PASSWORD in Vercel and redeploy.';
+  if (password.length < 16 || password.length > 256) {
+    return 'The saved admin passphrase must be 16–256 characters. Update PERMIT_ADMIN_PASSWORD in Vercel and redeploy.';
+  }
+  return null;
+}
+
+export function appHandlers({ storage, getPassword, secure = true }) {
   const cookieName = secure ? '__Host-permit_admin' : 'permit_admin_dev';
   const cookie = (value, age) => cookieName + '=' + value + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + age
     + (secure ? '; Secure' : '');
-  const configured = typeof password === 'string' && password.length >= 16;
-  const sign = payload => createHmac('sha256', password).update('permit-studio-session:' + payload).digest('base64url');
+  const sign = (payload, password) => createHmac('sha256', password).update('permit-studio-session:' + payload).digest('base64url');
 
-  function signedIn(request) {
-    if (!configured) return false;
+  function signedIn(request, password) {
     const entry = (request.headers.get('cookie') || '').split(';')
       .map(part => part.trim()).find(part => part.startsWith(cookieName + '='));
     const [expires, nonce, signature, extra] = (entry?.slice(cookieName.length + 1) || '').split('.');
     if (!/^\d{10}$/.test(expires) || !/^[a-f0-9]{32}$/.test(nonce) || !signature || extra !== undefined) return false;
-    return Number(expires) > Date.now() / 1000 && equal(sign(expires + '.' + nonce), signature);
+    return Number(expires) > Date.now() / 1000 && equal(sign(expires + '.' + nonce, password), signature);
   }
 
   async function admin(request) {
     if (request.method === 'DELETE') return json({}, 200, { 'Set-Cookie': cookie('', 0) });
-    if (!configured) return json({ error: 'Set PERMIT_ADMIN_PASSWORD to at least 16 characters on the server.' }, 503);
-    if (request.method === 'GET') return json({ signedIn: signedIn(request) });
+    const password = getPassword();
+    const issue = passwordIssue(password);
+    if (issue) return json({ error: issue }, 503);
+    if (request.method === 'GET') return json({ signedIn: signedIn(request, password) });
     if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405, { Allow: 'GET, POST, DELETE' });
     if (request.headers.get('content-type') !== 'application/json') return json({ error: 'Send a JSON request.' }, 415);
 
@@ -42,7 +50,7 @@ export function appHandlers({ storage, password, secure = true }) {
       return json({ error: 'That passphrase is incorrect.' }, 401);
     }
     const payload = Math.floor(Date.now() / 1000 + sessionAge) + '.' + randomBytes(16).toString('hex');
-    return json({ signedIn: true }, 200, { 'Set-Cookie': cookie(payload + '.' + sign(payload), sessionAge) });
+    return json({ signedIn: true }, 200, { 'Set-Cookie': cookie(payload + '.' + sign(payload, password), sessionAge) });
   }
 
   async function permits(request) {
@@ -67,8 +75,10 @@ export function appHandlers({ storage, password, secure = true }) {
     }
 
     if (request.method !== 'PUT') return json({ error: 'Method not allowed.' }, 405, { Allow: 'GET, PUT' });
-    if (!configured) return json({ error: 'The admin passphrase is not configured.' }, 503);
-    if (!signedIn(request)) return json({ error: 'Sign in again before publishing.' }, 401);
+    const password = getPassword();
+    const issue = passwordIssue(password);
+    if (issue) return json({ error: issue }, 503);
+    if (!signedIn(request, password)) return json({ error: 'Sign in again before publishing.' }, 401);
     if (request.headers.get('content-type') !== 'application/pdf') {
       return json({ error: 'Upload a PDF.' }, 415);
     }

@@ -8,7 +8,7 @@ import { appHandlers } from './server/handlers.js';
 export default defineConfig(({ mode }) => {
   const { PERMIT_ADMIN_PASSWORD: password } = loadEnv(mode, process.cwd(), 'PERMIT_');
   const handlers = appHandlers({
-    password,
+    getPassword: () => password,
     secure: false,
     storage: {
       async read(path) {
