@@ -1,6 +1,6 @@
 # Permit Studio
 
-A private web editor for event permits. Enter your own details in the blank event template or open an existing PDF. Publish an edited copy, then share its link or save its QR image.
+A private web editor for PDFs and event permits. Open a PDF or choose **New event permit** for an editable event form. Publish an edited copy, then share its link or save its QR image.
 
 ## Run locally
 
@@ -22,6 +22,7 @@ Local links open on the computer running the app. Published test copies live in 
 ## Edit and share
 
 - In the event template, click a text field and type on the page. Enter an event name before publishing. Press **Enter** to apply a field or **Esc** to cancel. For an uploaded PDF, choose **Replace text** or **Replace QR code**, then drag a box around the region. Apply each replacement before publishing.
+- To annotate an uploaded PDF, choose **Add note**, then click the page or drag a box. Apply the note to save it onto the PDF. Select a placed note to edit or remove it.
 - Publishing the event template sends a direct PDF link. Its printed QR opens that exact PDF, which includes the same QR. Browsers can display the PDF in their own viewer.
 - **Publish link** creates a snapshot with its own viewing URL. If you selected a QR region, the app can insert the viewing URL into the PDF’s QR code as part of publishing.
 - Copy the link or choose **Save QR** to share the code as an image. The guest page opens directly to the published PDF, with page navigation for multipage files.

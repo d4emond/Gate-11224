@@ -3,10 +3,16 @@ import { openPdf, renderPage } from './pdf-preview.js';
 import { maxPublishBytes } from '../shared/limits.js';
 import { brand, byId, icon, responseError, status } from './ui.js';
 
+const editTools = {
+  text: { title: 'Replace text', icon: 'type' },
+  qr: { title: 'Replace QR code', icon: 'qr-code' },
+  note: { title: 'Add note', icon: 'message-square-text' },
+};
+
 const editorMarkup = () => `
   <header class="topbar">
     ${brand}
-    <span class="top-divider"></span><span class="workspace-label">Event permit editor</span>
+    <span class="top-divider"></span><span class="workspace-label">PDF editor</span>
     <div class="top-actions">
       <button type="button" class="button quiet" id="download" disabled>${icon('download')} <span>Download PDF</span></button>
       <button type="button" class="button primary" id="publish" disabled>${icon('link-2')} <span>Publish link</span></button>
@@ -16,20 +22,20 @@ const editorMarkup = () => `
     <aside class="left-panel" aria-label="Document and editing tools">
       <section class="left-section">
         <h2>Document</h2>
-        <div class="file-card"><span class="file-symbol">${icon('file-text')}</span>
-          <div><div id="filename" class="file-name">Opening permit…</div><div id="file-meta" class="muted small"></div></div>
+        <div class="file-card" id="file-card" hidden><span class="file-symbol">${icon('file-text')}</span>
+          <div><div id="filename" class="file-name"></div><div id="file-meta" class="muted small"></div></div>
         </div>
         <input id="file" type="file" accept="application/pdf,.pdf" hidden>
         <button type="button" class="button quiet full" id="open-file">${icon('file-up')} Open PDF</button>
+        <button type="button" class="button plain full" id="new-permit">New event permit</button>
       </section>
       <section class="left-section tool-section">
         <h2>Editing tools</h2>
-        <button type="button" class="tool active" id="text-tool" aria-pressed="true">
-          <span class="tool-icon">${icon('type')}</span><span>Replace text</span>
-        </button>
-        <button type="button" class="tool" id="qr-tool" aria-pressed="false">
-          <span class="tool-icon">${icon('qr-code')}</span><span>Replace QR code</span>
-        </button>
+        ${Object.entries(editTools).map(([kind, tool]) => `
+          <button type="button" class="tool" id="${kind}-tool" aria-pressed="false" disabled>
+            <span class="tool-icon">${icon(tool.icon)}</span><span>${tool.title}</span>
+          </button>
+        `).join('')}
         <button type="button" class="tool" id="undo" disabled>
           <span class="tool-icon">${icon('undo-2')}</span><span>Undo last edit</span>
         </button>
@@ -37,7 +43,7 @@ const editorMarkup = () => `
       <div class="left-footer"><button type="button" class="button plain full" id="logout">${icon('log-out')} Sign out</button></div>
     </aside>
     <section class="document-area" aria-label="PDF preview">
-      <div class="document-bar">
+      <div class="document-bar" id="page-controls" hidden>
         <div class="pagination">
           <button type="button" class="icon-button" id="prev-page" aria-label="Previous page" disabled>${icon('chevron-left')}</button>
           <span id="page-number">Page 1 of 1</span>
@@ -55,12 +61,17 @@ const editorMarkup = () => `
           <div id="paper" class="paper" hidden>
             <div id="canvas-holder"></div><div id="regions" class="regions"></div>
           </div>
-          <p id="preview-status" class="preview-status" role="status">Opening PDF…</p>
+          <div id="empty-stage" class="empty-stage">
+            <span class="entry-mark">${icon('file-text')}</span>
+            <h1>Open your own PDF</h1>
+            <button type="button" class="button primary" id="choose-pdf">${icon('file-up')} Choose PDF</button>
+          </div>
+          <p id="preview-status" class="preview-status" role="status" hidden></p>
         </div>
       </div>
     </section>
     <aside class="inspector" aria-label="Edit selection">
-      <div class="inspector-body">
+      <div class="inspector-body" id="edit-controls" hidden>
         <div class="inspector-icon" id="inspector-icon"></div>
         <h2 id="inspector-title"></h2>
         <p class="muted" id="inspector-help"></p>
@@ -74,6 +85,7 @@ const editorMarkup = () => `
           </div>
           <button type="submit" id="apply" class="button primary full">${icon('check')} Apply to page</button>
         </form>
+        <button type="button" id="remove-note" class="button quiet full" hidden>Remove note</button>
         <p id="edit-status" class="form-status" role="status" hidden></p>
       </div>
       <div id="edit-note" class="note">${icon('info')}<span>Text replacements cover the original text on the page.</span></div>
@@ -115,7 +127,7 @@ export async function startEditor(root) {
   let kind = 'text';
   let page = 1;
   let zoom = 1;
-  let filename = sampleName;
+  let filename = '';
   let renderNumber = 0;
   let busy = false;
   let inlineInput = null;
@@ -127,15 +139,19 @@ export async function startEditor(root) {
   }
 
   function tools() {
-    for (const tool of ['text', 'qr']) {
+    for (const tool of Object.keys(editTools)) {
       const button = byId(tool + '-tool');
       button.classList.toggle('active', kind === tool);
       button.setAttribute('aria-pressed', String(kind === tool));
+      button.disabled = busy || !original;
     }
     byId('undo').disabled = busy || !history.length;
     for (const button of ['download', 'publish']) byId(button).disabled = busy || !original;
     byId('open-file').disabled = busy;
+    byId('choose-pdf').disabled = busy;
+    byId('new-permit').disabled = busy;
     byId('apply').disabled = busy;
+    byId('remove-note').disabled = busy;
   }
 
   function shape(node, box) {
@@ -159,7 +175,7 @@ export async function startEditor(root) {
       shape(button, field.box);
       button.addEventListener('click', () => {
         select(field);
-        if (field.fixed && field.kind === 'text') editOnPage(field);
+        if (field.kind === 'note' || (field.fixed && field.kind === 'text')) editOnPage(field);
       });
       layer.append(button);
     }
@@ -171,19 +187,25 @@ export async function startEditor(root) {
     active = field;
     kind = tool;
     const isText = kind === 'text';
-    byId('inspector-icon').innerHTML = icon(isText ? 'type' : 'qr-code');
-    byId('inspector-title').textContent = isText ? 'Replace text' : 'Replace QR code';
-    byId('inspector-help').textContent = field
-      ? (isText ? 'Change the text in the selected area.' : 'Enter a link or text for the new QR code.')
+    const isNote = kind === 'note';
+    const details = editTools[kind];
+    byId('inspector-icon').innerHTML = icon(details.icon);
+    byId('inspector-title').textContent = details.title;
+    const selectionHelp = isNote ? 'Write a note for the selected area.'
+      : isText ? 'Change the text in the selected area.' : 'Enter a link or text for the new QR code.';
+    const documentHelp = isNote ? 'Click an open area or drag a box to place a labeled note.'
       : 'Drag over the area you want to replace on the PDF.';
+    byId('inspector-help').textContent = !original ? 'Choose a PDF to start editing.' : field ? selectionHelp : documentHelp;
     byId('selection').hidden = !field;
     byId('selection-name').textContent = field?.label || '';
     form.hidden = !field;
     options.hidden = !isText;
-    byId('edit-note').hidden = !isText || Boolean(field?.fixed);
-    byId('replacement-label').textContent = isText ? 'Replacement text' : 'QR content';
-    replacement.placeholder = isText ? field?.placeholder || '' : 'https://';
+    byId('edit-note').hidden = !original || !isText || Boolean(field?.fixed);
+    byId('remove-note').hidden = !isNote || !edits.some(edit => edit.id === field?.id);
+    byId('replacement-label').textContent = isNote ? 'Note text' : isText ? 'Replacement text' : 'QR content';
+    replacement.placeholder = isNote ? 'Write a note' : isText ? field?.placeholder || '' : 'https://';
     replacement.required = !isText || !field?.fixed || Boolean(field.required);
+    replacement.maxLength = isNote ? 360 : 768;
     replacement.value = field?.value || '';
     byId('size').value = field?.size || 14;
     byId('size').required = isText;
@@ -272,6 +294,10 @@ export async function startEditor(root) {
     zoom = 1;
     byId('filename').textContent = filename;
     byId('filename').title = filename;
+    byId('file-card').hidden = false;
+    byId('empty-stage').hidden = true;
+    byId('page-controls').hidden = false;
+    byId('edit-controls').hidden = false;
     byId('file-meta').textContent = next.numPages + (next.numPages === 1 ? ' page' : ' pages');
     select(presets.find(field => field.id === 'event') || null, 'text');
     await draw();
@@ -313,8 +339,11 @@ export async function startEditor(root) {
     currentFields().find(field => field.id === 'event' && field.page === page) || null, 'text'));
   byId('qr-tool').addEventListener('click', () => select(
     currentFields().findLast(field => field.kind === 'qr' && field.page === page) || null, 'qr'));
+  byId('note-tool').addEventListener('click', () => select(null, 'note'));
   byId('color').addEventListener('input', event => { byId('color-name').textContent = event.target.value.toUpperCase(); });
-  byId('open-file').addEventListener('click', () => byId('file').click());
+  for (const id of ['open-file', 'choose-pdf']) byId(id).addEventListener('click', () => byId('file').click());
+  byId('new-permit').addEventListener('click', () => work(
+    async () => load(await makeSample(), sampleName, true), byId('preview-status')));
   byId('file').addEventListener('change', event => {
     const file = event.target.files[0];
     event.target.value = '';
@@ -322,7 +351,7 @@ export async function startEditor(root) {
     work(async () => {
       if (file.size > 32_000_000) throw new Error('Choose a PDF that is 32 MB or smaller.');
       await load(new Uint8Array(await file.arrayBuffer()), file.name);
-    });
+    }, original ? message : byId('preview-status'));
   });
   byId('logout').addEventListener('click', async () => {
     try {
@@ -374,11 +403,18 @@ export async function startEditor(root) {
   paper.addEventListener('pointercancel', () => { drag?.outline.remove(); drag = null; });
   paper.addEventListener('pointerup', event => {
     if (!drag) return;
-    const box = boxFrom(drag.point, point(event));
+    const anchor = drag.point;
+    let box = boxFrom(anchor, point(event));
     drag.outline.remove();
     drag = null;
-    if (box.w * paper.clientWidth < 8 || box.h * paper.clientHeight < 8) return;
-    select({ id: crypto.randomUUID(), page, kind, box, label: 'Selected area' });
+    if (kind === 'note') {
+      if (box.w * paper.clientWidth < 70 || box.h * paper.clientHeight < 40) {
+        const w = .44;
+        const h = .16;
+        box = { x: Math.min(anchor.x, 1 - w), y: Math.min(anchor.y, 1 - h), w, h };
+      }
+    } else if (box.w * paper.clientWidth < 8 || box.h * paper.clientHeight < 8) return;
+    select({ id: crypto.randomUUID(), page, kind, box, label: kind === 'note' ? 'Note' : 'Selected area' });
     replacement.focus();
   });
 
@@ -406,6 +442,14 @@ export async function startEditor(root) {
     history.pop();
     select(currentFields().find(field => field.id === active?.id) || null);
     status(message, 'Last edit undone.');
+  }));
+  byId('remove-note').addEventListener('click', () => work(async () => {
+    if (active?.kind !== 'note') return;
+    const previous = edits;
+    await refresh(edits.filter(edit => edit.id !== active.id));
+    history.push(previous);
+    select(null, 'note');
+    status(message, 'Note removed.');
   }));
 
   byId('download').addEventListener('click', () => {
@@ -515,5 +559,4 @@ export async function startEditor(root) {
   });
 
   select(null);
-  await work(async () => load(await makeSample(), sampleName, true), byId('preview-status'));
 }

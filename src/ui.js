@@ -20,6 +20,7 @@ import icon18 from 'lucide/icons/external-link.svg?raw';
 import icon19 from 'lucide/icons/square-dashed.svg?raw';
 import icon20 from 'lucide/icons/info.svg?raw';
 import icon21 from 'lucide/icons/shield-check.svg?raw';
+import noteIcon from 'lucide/icons/message-square-text.svg?raw';
 
 const icons = {
 'file-text': icon0,
@@ -43,7 +44,8 @@ const icons = {
 'external-link': icon18,
 'square-dashed': icon19,
 'info': icon20,
-'shield-check': icon21
+'shield-check': icon21,
+'message-square-text': noteIcon
 };
 
 export const icon = name => icons[name];
