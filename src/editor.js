@@ -17,7 +17,7 @@ const editorMarkup = () => `
       <section class="left-section">
         <h2>Document</h2>
         <div class="file-card"><span class="file-symbol">${icon('file-text')}</span>
-          <div><div id="filename" class="file-name">Loading sample…</div><div id="file-meta" class="muted small"></div></div>
+          <div><div id="filename" class="file-name">Opening permit…</div><div id="file-meta" class="muted small"></div></div>
         </div>
         <input id="file" type="file" accept="application/pdf,.pdf" hidden>
         <button type="button" class="button quiet full" id="open-file">${icon('file-up')} Open PDF</button>
@@ -182,7 +182,8 @@ export async function startEditor(root) {
     options.hidden = !isText;
     byId('edit-note').hidden = !isText || Boolean(field?.fixed);
     byId('replacement-label').textContent = isText ? 'Replacement text' : 'QR content';
-    replacement.placeholder = isText ? '' : 'https://';
+    replacement.placeholder = isText ? field?.placeholder || '' : 'https://';
+    replacement.required = !isText || !field?.fixed || Boolean(field.required);
     replacement.value = field?.value || '';
     byId('size').value = field?.size || 14;
     byId('size').required = isText;
@@ -199,6 +200,7 @@ export async function startEditor(root) {
     input.className = 'inline-edit';
     input.setAttribute('aria-label', 'Edit ' + field.label + ' on page');
     input.value = field.value;
+    input.placeholder = field.placeholder || '';
     input.maxLength = replacement.maxLength;
     shape(input, field.box);
     paper.append(input);
@@ -271,15 +273,16 @@ export async function startEditor(root) {
     byId('filename').textContent = filename;
     byId('filename').title = filename;
     byId('file-meta').textContent = next.numPages + (next.numPages === 1 ? ' page' : ' pages');
-    select(presets.find(field => field.id === 'name') || null, 'text');
+    select(presets.find(field => field.id === 'event') || null, 'text');
     await draw();
   }
 
   async function refresh(nextEdits) {
     let nextBytes = bytes;
     if (nextEdits.length) {
+      const qr = nextEdits.find(edit => edit.kind === 'qr');
       nextBytes = nextEdits.every(edit => edit.fixed)
-        ? await makeSample(eventFields(nextEdits), nextEdits.find(edit => edit.kind === 'qr')?.value)
+        ? await makeSample(eventFields(nextEdits), qr?.value, qr?.published)
         : await exportPdf(bytes, original, nextEdits);
     }
     const nextPreview = nextEdits.length ? await openPdf(nextBytes) : null;
@@ -307,7 +310,7 @@ export async function startEditor(root) {
   }
 
   byId('text-tool').addEventListener('click', () => select(
-    currentFields().find(field => field.id === 'name' && field.page === page) || null, 'text'));
+    currentFields().find(field => field.id === 'event' && field.page === page) || null, 'text'));
   byId('qr-tool').addEventListener('click', () => select(
     currentFields().findLast(field => field.kind === 'qr' && field.page === page) || null, 'qr'));
   byId('color').addEventListener('input', event => { byId('color-name').textContent = event.target.value.toUpperCase(); });
@@ -385,10 +388,10 @@ export async function startEditor(root) {
     if (!field) return;
     work(async () => {
       const value = replacement.value.trim();
-      if (!value) throw new Error('Enter the replacement before applying it.');
-      const updated = { ...field, value, size: Number(byId('size').value), color: byId('color').value };
+      if (!value && replacement.required) throw new Error('Enter the replacement before applying it.');
+      const updated = { ...field, value, size: Number(byId('size').value), color: byId('color').value, published: false };
       const previous = edits;
-      const next = edits.slice();
+      const next = edits.filter(edit => !edit.published);
       const index = next.findIndex(edit => edit.id === field.id);
       if (index < 0) next.push(updated);
       else next[index] = updated;
@@ -428,10 +431,17 @@ export async function startEditor(root) {
   }
 
   byId('publish').addEventListener('click', () => {
+    const bare = directEvent();
+    if (bare && !eventFields(edits).event?.value) {
+      const eventName = currentFields().find(field => field.id === 'event');
+      select(eventName);
+      editOnPage(eventName);
+      status(message, 'Enter your event name, then publish the permit.', true);
+      return;
+    }
     byId('share-title').textContent = 'Publish edited permit';
     byId('publish-form').hidden = false;
     byId('share-result').hidden = true;
-    const bare = directEvent();
     const hasRegion = Boolean(qrField());
     byId('publish-help').textContent = bare
       ? 'The QR code on the permit will open this PDF directly.'
@@ -462,7 +472,7 @@ export async function startEditor(root) {
         ({ link } = await response.json());
       }
       const region = byId('embed-qr').checked ? qrField() : null;
-      const linkEdit = region ? { ...region, value: link } : null;
+      const linkEdit = region ? { ...region, value: link, published: bare } : null;
       const previous = edits;
       const publishEdits = linkEdit ? [...edits.filter(edit => edit.id !== linkEdit.id), linkEdit] : edits;
       if (!bare) {

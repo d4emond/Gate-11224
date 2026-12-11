@@ -24,7 +24,7 @@ function loadFont(bold) {
   return fontFiles.get(url);
 }
 
-export const makeSample = (fields, verificationUrl) => makeEventPermit(loadFont, fields, verificationUrl);
+export const makeSample = (fields, verificationUrl, published) => makeEventPermit(loadFont, fields, verificationUrl, published);
 
 export async function exportPdf(bytes, source, edits) {
   if (!edits.length) return bytes;
