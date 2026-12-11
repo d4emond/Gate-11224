@@ -54,9 +54,11 @@ export function appHandlers({ storage, getPassword, secure = true }) {
   }
 
   async function permits(request) {
-    const id = new URL(request.url).searchParams.get('id') || '';
+    const url = new URL(request.url);
+    const direct = url.searchParams.has('event');
+    const id = url.searchParams.get(direct ? 'event' : 'id') || '';
     if (!permitIdPattern.test(id)) return json({ error: 'Permit link could not be found.' }, 404);
-    const path = 'permits/' + id + '.pdf';
+    const path = (direct ? 'event-permits/' : 'permits/') + id + '.pdf';
 
     if (request.method === 'GET') {
       try {
@@ -65,9 +67,9 @@ export function appHandlers({ storage, getPassword, secure = true }) {
         return new Response(file, { headers: {
           ...privateHeaders,
           'Content-Type': 'application/pdf',
-          'Content-Disposition': 'attachment; filename="event-admin-permit.pdf"',
+          'Content-Disposition': (direct ? 'inline' : 'attachment') + '; filename="event-admin-permit.pdf"',
           'X-Content-Type-Options': 'nosniff',
-          'Content-Security-Policy': 'sandbox',
+          ...(direct ? {} : { 'Content-Security-Policy': 'sandbox' }),
         } });
       } catch {
         return json({ error: 'Permit storage is currently unavailable.' }, 503);
@@ -79,6 +81,7 @@ export function appHandlers({ storage, getPassword, secure = true }) {
     const issue = passwordIssue(password);
     if (issue) return json({ error: issue }, 503);
     if (!signedIn(request, password)) return json({ error: 'Sign in again before publishing.' }, 401);
+    if (direct) return publishEvent(request, storage, path, url.origin + '/document/' + id);
     if (request.headers.get('content-type') !== 'application/pdf') {
       return json({ error: 'Upload a PDF.' }, 415);
     }
@@ -102,4 +105,28 @@ export function appHandlers({ storage, getPassword, secure = true }) {
   }
 
   return { admin, permits };
+}
+
+async function publishEvent(request, storage, path, link) {
+  if (request.headers.get('content-type') !== 'application/json') return json({ error: 'Send the event fields as JSON.' }, 415);
+  const input = await request.text();
+  if (input.length > 12_000) return json({ error: 'The event fields are too large.' }, 413);
+  let fields;
+  try {
+    fields = JSON.parse(input);
+  } catch {
+    return json({ error: 'The event fields are invalid.' }, 400);
+  }
+  const { renderEventFile, InvalidEventFields } = await import('./event-pdf.js');
+  try {
+    const bytes = await renderEventFile(fields, link);
+    await storage.write(path, bytes);
+    return json({ link }, 201);
+  } catch (error) {
+    if (error instanceof InvalidEventFields) return json({ error: error.message }, 422);
+    if (error.code === 'EEXIST' || error.name === 'BlobPreconditionFailedError') {
+      return json({ error: 'The link already exists. Please try again.' }, 409);
+    }
+    return json({ error: 'The event PDF could not be published.' }, 503);
+  }
 }

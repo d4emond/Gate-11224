@@ -84,7 +84,7 @@ const editorMarkup = () => `
       <button type="button" class="icon-button" id="close-share" aria-label="Close">${icon('x')}</button></div>
     <h2 id="share-title">Publish edited permit</h2>
     <form id="publish-form">
-      <p class="muted">Anyone with the QR code or link can view this copy.</p>
+      <p class="muted" id="publish-help"></p>
       <label class="check-label" id="embed-qr-row"><input id="embed-qr" type="checkbox"> Put this link in the PDF’s QR code</label>
       <p id="share-status" class="form-status" role="status" hidden></p>
       <button type="submit" class="button primary full" id="create-link">${icon('link-2')} Create view-only link</button>
@@ -118,6 +118,7 @@ export async function startEditor(root) {
   let filename = sampleName;
   let renderNumber = 0;
   let busy = false;
+  let inlineInput = null;
 
   function currentFields() {
     const fields = new Map(presets.map(field => [field.id, field]));
@@ -156,12 +157,17 @@ export async function startEditor(root) {
       button.setAttribute('aria-label', 'Select ' + field.label);
       button.classList.toggle('selected', active?.id === field.id);
       shape(button, field.box);
-      button.addEventListener('click', () => select(field));
+      button.addEventListener('click', () => {
+        select(field);
+        if (field.fixed && field.kind === 'text') editOnPage(field);
+      });
       layer.append(button);
     }
   }
 
   function select(field, tool = field?.kind || kind) {
+    inlineInput?.remove();
+    inlineInput = null;
     active = field;
     kind = tool;
     const isText = kind === 'text';
@@ -174,7 +180,7 @@ export async function startEditor(root) {
     byId('selection-name').textContent = field?.label || '';
     form.hidden = !field;
     options.hidden = !isText;
-    byId('edit-note').hidden = !isText;
+    byId('edit-note').hidden = !isText || Boolean(field?.fixed);
     byId('replacement-label').textContent = isText ? 'Replacement text' : 'QR content';
     replacement.placeholder = isText ? '' : 'https://';
     replacement.value = field?.value || '';
@@ -185,6 +191,32 @@ export async function startEditor(root) {
     status(message, '');
     tools();
     drawRegions();
+  }
+
+  function editOnPage(field) {
+    if (busy) return;
+    const input = document.createElement('input');
+    input.className = 'inline-edit';
+    input.setAttribute('aria-label', 'Edit ' + field.label + ' on page');
+    input.value = field.value;
+    input.maxLength = replacement.maxLength;
+    shape(input, field.box);
+    paper.append(input);
+    inlineInput = input;
+    input.focus();
+    input.select();
+    input.addEventListener('input', () => { replacement.value = input.value; });
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        select(field);
+        byId('regions').querySelector('.selected')?.focus();
+      }
+    });
   }
 
   async function draw() {
@@ -244,7 +276,12 @@ export async function startEditor(root) {
   }
 
   async function refresh(nextEdits) {
-    const nextBytes = await exportPdf(bytes, original, nextEdits);
+    let nextBytes = bytes;
+    if (nextEdits.length) {
+      nextBytes = nextEdits.every(edit => edit.fixed)
+        ? await makeSample(eventFields(nextEdits), nextEdits.find(edit => edit.kind === 'qr')?.value)
+        : await exportPdf(bytes, original, nextEdits);
+    }
     const nextPreview = nextEdits.length ? await openPdf(nextBytes) : null;
     const previous = preview;
     preview = nextPreview;
@@ -321,7 +358,7 @@ export async function startEditor(root) {
     };
   }
   paper.addEventListener('pointerdown', event => {
-    if (busy || event.button !== 0 || event.target.closest('button')) return;
+    if (busy || event.button !== 0 || event.target.closest('button, input')) return;
     const outline = document.createElement('div');
     outline.className = 'drag-area';
     byId('regions').append(outline);
@@ -380,12 +417,26 @@ export async function startEditor(root) {
   function qrField() {
     return active?.kind === 'qr' ? active : currentFields().findLast(field => field.kind === 'qr');
   }
+
+  function directEvent() {
+    return presets.length > 0 && qrField()?.fixed && edits.every(edit => edit.fixed);
+  }
+
+  function eventFields(changes) {
+    return Object.fromEntries(changes.filter(edit => edit.kind === 'text')
+      .map(({ id, value, size, color }) => [id, { value, size, color }]));
+  }
+
   byId('publish').addEventListener('click', () => {
     byId('share-title').textContent = 'Publish edited permit';
     byId('publish-form').hidden = false;
     byId('share-result').hidden = true;
+    const bare = directEvent();
     const hasRegion = Boolean(qrField());
-    byId('embed-qr-row').hidden = !hasRegion;
+    byId('publish-help').textContent = bare
+      ? 'The QR code on the permit will open this PDF directly.'
+      : 'Anyone with the QR code or link can view this copy.';
+    byId('embed-qr-row').hidden = bare || !hasRegion;
     byId('embed-qr').checked = hasRegion;
     status(byId('share-status'), '');
     status(byId('copy-status'), '');
@@ -401,26 +452,28 @@ export async function startEditor(root) {
     work(async () => {
       const newId = [...crypto.getRandomValues(new Uint8Array(20))]
         .map(byte => byte.toString(16).padStart(2, '0')).join('');
-      const link = location.origin + '/p/' + newId;
+      const bare = directEvent();
+      let link = location.origin + (bare ? '/document/' : '/p/') + newId;
+      if (bare) {
+        const response = await fetch('/api/permits?event=' + newId, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(eventFields(edits)),
+        });
+        if (!response.ok) throw new Error(await responseError(response, 'Publishing failed.'));
+        ({ link } = await response.json());
+      }
       const region = byId('embed-qr').checked ? qrField() : null;
       const linkEdit = region ? { ...region, value: link } : null;
       const previous = edits;
       const publishEdits = linkEdit ? [...edits.filter(edit => edit.id !== linkEdit.id), linkEdit] : edits;
-      const data = linkEdit ? await exportPdf(bytes, original, publishEdits) : output;
+      if (!bare) {
+        const data = linkEdit ? await exportPdf(bytes, original, publishEdits) : output;
+        if (data.byteLength > maxPublishBytes) throw new Error('Published PDFs must be 4 MB or smaller.');
+        const response = await fetch('/api/permits?id=' + newId, {
+          method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: data,
+        });
+        if (!response.ok) throw new Error(await responseError(response, 'Publishing failed.'));
+      }
       const qr = await qrData(link);
-      if (data.byteLength > maxPublishBytes) throw new Error('Published PDFs must be 4 MB or smaller.');
-      const response = await fetch('/api/permits?id=' + newId, {
-        method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: data,
-      });
-      if (!response.ok) throw new Error(await responseError(response, 'Publishing failed.'));
-      byId('share-title').textContent = 'Permit published';
-      byId('share-url').value = link;
-      byId('share-qr').src = qr;
-      byId('download-qr').href = qr;
-      byId('open-viewer').href = link;
-      byId('publish-form').hidden = true;
-      byId('share-result').hidden = false;
-      byId('share-url').focus();
       if (linkEdit) {
         try {
           await refresh(publishEdits);
@@ -430,6 +483,15 @@ export async function startEditor(root) {
           status(message, 'The permit published. Reopen its viewer to see the published QR code.');
         }
       }
+      byId('share-title').textContent = 'Permit published';
+      byId('share-url').value = link;
+      byId('share-qr').src = qr;
+      byId('download-qr').href = qr;
+      byId('open-viewer').href = link;
+      byId('open-viewer').lastChild.textContent = bare ? ' Open PDF' : ' Open viewer';
+      byId('publish-form').hidden = true;
+      byId('share-result').hidden = false;
+      byId('share-url').focus();
     }, byId('share-status')).finally(() => { button.disabled = false; });
   });
   byId('copy-link').addEventListener('click', async () => {

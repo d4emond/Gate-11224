@@ -38,9 +38,15 @@ export default defineConfig(({ mode }) => {
     plugins: [{
       name: 'permit-local-api',
       configureServer(server) {
+        const routes = new Map([['/api/admin', handlers.admin], ['/api/permits', handlers.permits]]);
         server.middlewares.use(async (req, res, next) => {
-          const url = new URL(req.url, 'http://localhost');
-          const handler = { '/api/admin': handlers.admin, '/api/permits': handlers.permits }[url.pathname];
+          const url = new URL(req.url, 'http://' + req.headers.host);
+          const documentRoute = url.pathname.match(/^\/document\/([^/]+)$/);
+          if (documentRoute) {
+            url.pathname = '/api/permits';
+            url.searchParams.set('event', documentRoute[1]);
+          }
+          const handler = routes.get(url.pathname);
           if (!handler) return next();
           const options = { method: req.method, headers: new Headers(req.headers) };
           if (!['GET', 'HEAD'].includes(req.method)) {
