@@ -94,10 +94,9 @@ const editorMarkup = () => `
   <dialog id="share-dialog" aria-labelledby="share-title">
     <div class="dialog-heading"><span class="entry-mark">${icon('link-2')}</span>
       <button type="button" class="icon-button" id="close-share" aria-label="Close">${icon('x')}</button></div>
-    <h2 id="share-title">Publish edited permit</h2>
+    <h2 id="share-title">Publish PDF</h2>
     <form id="publish-form">
       <p class="muted" id="publish-help"></p>
-      <label class="check-label" id="embed-qr-row"><input id="embed-qr" type="checkbox"> Put this link in the PDF’s QR code</label>
       <p id="share-status" class="form-status" role="status" hidden></p>
       <button type="submit" class="button primary full" id="create-link">${icon('link-2')} Create view-only link</button>
     </form>
@@ -107,7 +106,7 @@ const editorMarkup = () => `
       <div class="share-url-row"><input id="share-url" type="url" readonly>
         <button type="button" class="icon-button" id="copy-link" aria-label="Copy link" title="Copy link">${icon('copy')}</button></div>
       <div class="share-actions"><a class="button quiet" id="download-qr" download="permit-qr.png">${icon('download')} Save QR</a>
-        <a class="button primary" id="open-viewer" target="_blank" rel="noopener noreferrer">${icon('external-link')} Open viewer</a></div>
+        <a class="button primary" id="open-viewer" target="_blank" rel="noopener noreferrer">${icon('external-link')} Open PDF</a></div>
       <p id="copy-status" class="form-status" role="status" hidden></p>
     </section>
   </dialog>`;
@@ -483,15 +482,12 @@ export async function startEditor(root) {
       status(message, 'Enter your event name, then publish the permit.', true);
       return;
     }
-    byId('share-title').textContent = 'Publish edited permit';
+    byId('share-title').textContent = 'Publish PDF';
     byId('publish-form').hidden = false;
     byId('share-result').hidden = true;
-    const hasRegion = Boolean(qrField());
     byId('publish-help').textContent = bare
       ? 'The QR code on the permit will open this PDF directly.'
-      : 'Anyone with the QR code or link can view this copy.';
-    byId('embed-qr-row').hidden = bare || !hasRegion;
-    byId('embed-qr').checked = hasRegion;
+      : 'Anyone with the link can open the PDF. Each page is labeled as a shared copy.';
     status(byId('share-status'), '');
     status(byId('copy-status'), '');
     dialog.showModal();
@@ -507,7 +503,7 @@ export async function startEditor(root) {
       const newId = [...crypto.getRandomValues(new Uint8Array(20))]
         .map(byte => byte.toString(16).padStart(2, '0')).join('');
       const bare = directEvent();
-      let link = location.origin + (bare ? '/document/' : '/p/') + newId;
+      let link = location.origin + (bare ? '/document/' : '/shared-pdf/') + newId;
       if (bare) {
         const response = await fetch('/api/permits?event=' + newId, {
           method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(eventFields(edits)),
@@ -515,15 +511,14 @@ export async function startEditor(root) {
         if (!response.ok) throw new Error(await responseError(response, 'Publishing failed.'));
         ({ link } = await response.json());
       }
-      const region = byId('embed-qr').checked ? qrField() : null;
+      const region = bare ? qrField() : null;
       const linkEdit = region ? { ...region, value: link, published: bare } : null;
       const previous = edits;
       const publishEdits = linkEdit ? [...edits.filter(edit => edit.id !== linkEdit.id), linkEdit] : edits;
       if (!bare) {
-        const data = linkEdit ? await exportPdf(bytes, original, publishEdits) : output;
-        if (data.byteLength > maxPublishBytes) throw new Error('Published PDFs must be 4 MB or smaller.');
-        const response = await fetch('/api/permits?id=' + newId, {
-          method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: data,
+        if (output.byteLength > maxPublishBytes) throw new Error('Published PDFs must be 4 MB or smaller.');
+        const response = await fetch('/api/permits?upload=' + newId, {
+          method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: output,
         });
         if (!response.ok) throw new Error(await responseError(response, 'Publishing failed.'));
       }
@@ -537,12 +532,11 @@ export async function startEditor(root) {
           status(message, 'The permit published. Reopen its viewer to see the published QR code.');
         }
       }
-      byId('share-title').textContent = 'Permit published';
+      byId('share-title').textContent = 'PDF published';
       byId('share-url').value = link;
       byId('share-qr').src = qr;
       byId('download-qr').href = qr;
       byId('open-viewer').href = link;
-      byId('open-viewer').lastChild.textContent = bare ? ' Open PDF' : ' Open viewer';
       byId('publish-form').hidden = true;
       byId('share-result').hidden = false;
       byId('share-url').focus();

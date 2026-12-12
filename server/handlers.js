@@ -55,10 +55,13 @@ export function appHandlers({ storage, getPassword, secure = true }) {
 
   async function permits(request) {
     const url = new URL(request.url);
-    const direct = url.searchParams.has('event');
-    const id = url.searchParams.get(direct ? 'event' : 'id') || '';
+    const type = url.searchParams.has('event') ? 'event' : url.searchParams.has('upload') ? 'upload' : 'id';
+    const id = url.searchParams.get(type) || '';
     if (!permitIdPattern.test(id)) return json({ error: 'Permit link could not be found.' }, 404);
-    const path = (direct ? 'event-permits/' : 'permits/') + id + '.pdf';
+    const directory = { event: 'event-permits', upload: 'shared-pdfs', id: 'permits' }[type];
+    const path = directory + '/' + id + '.pdf';
+    const inline = type !== 'id';
+    const filename = type === 'event' ? 'event-admin-permit.pdf' : 'shared-document.pdf';
 
     if (request.method === 'GET') {
       try {
@@ -67,9 +70,9 @@ export function appHandlers({ storage, getPassword, secure = true }) {
         return new Response(file, { headers: {
           ...privateHeaders,
           'Content-Type': 'application/pdf',
-          'Content-Disposition': (direct ? 'inline' : 'attachment') + '; filename="event-admin-permit.pdf"',
+          'Content-Disposition': (inline ? 'inline' : 'attachment') + '; filename="' + filename + '"',
           'X-Content-Type-Options': 'nosniff',
-          ...(direct ? {} : { 'Content-Security-Policy': 'sandbox' }),
+          ...(inline ? {} : { 'Content-Security-Policy': 'sandbox' }),
         } });
       } catch {
         return json({ error: 'Permit storage is currently unavailable.' }, 503);
@@ -81,17 +84,28 @@ export function appHandlers({ storage, getPassword, secure = true }) {
     const issue = passwordIssue(password);
     if (issue) return json({ error: issue }, 503);
     if (!signedIn(request, password)) return json({ error: 'Sign in again before publishing.' }, 401);
-    if (direct) return publishEvent(request, storage, path, url.origin + '/document/' + id);
+    if (type === 'event') return publishEvent(request, storage, path, url.origin + '/document/' + id);
     if (request.headers.get('content-type') !== 'application/pdf') {
       return json({ error: 'Upload a PDF.' }, 415);
     }
     if (Number(request.headers.get('content-length')) > maxPublishBytes) {
       return json({ error: 'Published PDFs must be 4 MB or smaller.' }, 413);
     }
-    const bytes = new Uint8Array(await request.arrayBuffer());
+    let bytes = new Uint8Array(await request.arrayBuffer());
     if (bytes.byteLength > maxPublishBytes) return json({ error: 'Published PDFs must be 4 MB or smaller.' }, 413);
     if (!Buffer.from(bytes.subarray(0, 1024)).includes('%PDF-')) {
       return json({ error: 'The upload does not contain a PDF header.' }, 400);
+    }
+    if (type === 'upload') {
+      try {
+        const { makeSharedPdf } = await import('./shared-pdf.js');
+        bytes = await makeSharedPdf(bytes);
+      } catch {
+        return json({ error: 'Choose an unlocked PDF with readable pages.' }, 422);
+      }
+      if (bytes.byteLength > maxPublishBytes) {
+        return json({ error: 'The prepared PDF exceeds 4 MB. Use a smaller source PDF.' }, 413);
+      }
     }
     try {
       await storage.write(path, bytes);

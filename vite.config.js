@@ -41,10 +41,10 @@ export default defineConfig(({ mode }) => {
         const routes = new Map([['/api/admin', handlers.admin], ['/api/permits', handlers.permits]]);
         server.middlewares.use(async (req, res, next) => {
           const url = new URL(req.url, 'http://' + req.headers.host);
-          const documentRoute = url.pathname.match(/^\/document\/([^/]+)$/);
+          const documentRoute = url.pathname.match(/^\/(document|shared-pdf)\/([^/]+)$/);
           if (documentRoute) {
             url.pathname = '/api/permits';
-            url.searchParams.set('event', documentRoute[1]);
+            url.searchParams.set(documentRoute[1] === 'document' ? 'event' : 'upload', documentRoute[2]);
           }
           const handler = routes.get(url.pathname);
           if (!handler) return next();

@@ -23,9 +23,8 @@ Local links open on the computer running the app. Published test copies live in 
 
 - In the event template, click a text field and type on the page. Enter an event name before publishing. Press **Enter** to apply a field or **Esc** to cancel. For an uploaded PDF, choose **Replace text** or **Replace QR code**, then drag a box around the region. Apply each replacement before publishing.
 - To annotate an uploaded PDF, choose **Add note**, then click the page or drag a box. Apply the note to save it onto the PDF. Select a placed note to edit or remove it.
-- Publishing the event template sends a direct PDF link. Its printed QR opens that exact PDF, which includes the same QR. Browsers can display the PDF in their own viewer.
-- **Publish link** creates a snapshot with its own viewing URL. If you selected a QR region, the app can insert the viewing URL into the PDF’s QR code as part of publishing.
-- Copy the link or choose **Save QR** to share the code as an image. The guest page opens directly to the published PDF, with page navigation for multipage files.
-- **Download PDF** saves an edited copy. Publishing a later edit creates a new link. To remove a published copy in Vercel Blob, use `event-permits/<id>.pdf` for a direct link or `permits/<id>.pdf` for an uploaded PDF.
+- **Publish link** creates a direct PDF link. The event template includes a QR that opens that exact PDF. Publications from uploads include a shared-copy footer on every page.
+- Copy the link or choose **Save QR** to share the code as an image. The link opens the PDF in the recipient’s browser.
+- **Download PDF** saves the current edited document. Publishing a later edit creates a new link. To remove a published copy in Vercel Blob, use `event-permits/<id>.pdf` for an event template, `shared-pdfs/<id>.pdf` for a direct upload, or `permits/<id>.pdf` for an older viewer link.
 
 Editing leaves the input PDF intact. For uploaded PDFs, text and QR replacements cover the existing content visually, so the original information can remain recoverable in the exported or published PDF. Use an already redacted source when you need that information removed. The editor accepts unlocked PDFs up to 32 MB. Published uploads are limited to 4 MB. Guests with the link can access the PDF bytes. Save a local PDF before leaving if you want to continue working on a draft.

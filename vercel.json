@@ -6,6 +6,7 @@
   "functions": { "api/permits.js": { "includeFiles": "src/assets/*.ttf" } },
   "rewrites": [
     { "source": "/document/:id", "destination": "/api/permits?event=:id" },
+    { "source": "/shared-pdf/:id", "destination": "/api/permits?upload=:id" },
     { "source": "/p/:id", "destination": "/index.html" }
   ],
   "headers": [{

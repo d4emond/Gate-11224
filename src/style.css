@@ -259,8 +259,6 @@ dialog::backdrop { background: #22213a77; }
 .dialog-heading, .share-url-row { display: flex; justify-content: space-between; gap: 9px; }
 dialog h2 { margin-top: 11px; margin-bottom: 6px; font-size: 23px; letter-spacing: -.025em; }
 dialog form > .button { margin-top: 17px; }
-.check-label { display: flex; align-items: center; gap: 7px; margin: 16px 0 0; font-weight: 400; }
-.check-label input { accent-color: var(--purple); width: 17px; height: 17px; margin: 0; }
 #share-qr { display: block; margin: 10px auto 16px; border: 1px solid var(--rule); border-radius: 9px; }
 .share-url-row .icon-button { background: var(--wash); width: 41px; height: 42px; }
 .share-url-row input { text-overflow: ellipsis; }
