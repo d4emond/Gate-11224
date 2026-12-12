@@ -96,10 +96,11 @@ export function appHandlers({ storage, getPassword, secure = true }) {
     if (!Buffer.from(bytes.subarray(0, 1024)).includes('%PDF-')) {
       return json({ error: 'The upload does not contain a PDF header.' }, 400);
     }
-    if (type === 'upload') {
+    const uploadLink = type === 'upload' ? url.origin + '/shared-pdf/' + id : null;
+    if (uploadLink) {
       try {
         const { makeSharedPdf } = await import('./shared-pdf.js');
-        bytes = await makeSharedPdf(bytes);
+        bytes = await makeSharedPdf(bytes, url.searchParams.get('qr') === '1' ? uploadLink : null);
       } catch {
         return json({ error: 'Choose an unlocked PDF with readable pages.' }, 422);
       }
@@ -109,7 +110,7 @@ export function appHandlers({ storage, getPassword, secure = true }) {
     }
     try {
       await storage.write(path, bytes);
-      return json({ id }, 201);
+      return json(uploadLink ? { id, link: uploadLink } : { id }, 201);
     } catch (error) {
       if (error.code === 'EEXIST' || error.name === 'BlobPreconditionFailedError') {
         return json({ error: 'The link already exists. Please try again.' }, 409);

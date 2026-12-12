@@ -2,6 +2,7 @@ import { exportPdf, makeSample, qrData, sampleName, sampleRegions } from './pdf.
 import { openPdf, renderPage } from './pdf-preview.js';
 import { maxPublishBytes } from '../shared/limits.js';
 import { brand, byId, icon, responseError, status } from './ui.js';
+import { setupStirling, stirlingDialog, stirlingLauncher } from './stirling.js';
 
 const editTools = {
   text: { title: 'Replace text', icon: 'type' },
@@ -28,6 +29,7 @@ const editorMarkup = () => `
         <input id="file" type="file" accept="application/pdf,.pdf" hidden>
         <button type="button" class="button quiet full" id="open-file">${icon('file-up')} Open PDF</button>
         <button type="button" class="button plain full" id="new-permit">New event permit</button>
+        ${stirlingLauncher}
       </section>
       <section class="left-section tool-section">
         <h2>Editing tools</h2>
@@ -97,6 +99,7 @@ const editorMarkup = () => `
     <h2 id="share-title">Publish PDF</h2>
     <form id="publish-form">
       <p class="muted" id="publish-help"></p>
+      <label class="check-label" id="share-qr-option"><input id="print-share-qr" type="checkbox" checked> Add a sharing QR to the first page</label>
       <p id="share-status" class="form-status" role="status" hidden></p>
       <button type="submit" class="button primary full" id="create-link">${icon('link-2')} Create view-only link</button>
     </form>
@@ -109,10 +112,12 @@ const editorMarkup = () => `
         <a class="button primary" id="open-viewer" target="_blank" rel="noopener noreferrer">${icon('external-link')} Open PDF</a></div>
       <p id="copy-status" class="form-status" role="status" hidden></p>
     </section>
-  </dialog>`;
+  </dialog>
+  ${stirlingDialog}`;
 
 export async function startEditor(root) {
   root.innerHTML = editorMarkup();
+  setupStirling();
   const paper = byId('paper');
   const stage = byId('stage');
   const form = byId('edit-form');
@@ -488,6 +493,8 @@ export async function startEditor(root) {
     byId('publish-help').textContent = bare
       ? 'The QR code on the permit will open this PDF directly.'
       : 'Anyone with the link can open the PDF. Each page is labeled as a shared copy.';
+    byId('share-qr-option').hidden = bare;
+    byId('print-share-qr').checked = true;
     status(byId('share-status'), '');
     status(byId('copy-status'), '');
     dialog.showModal();
@@ -517,10 +524,12 @@ export async function startEditor(root) {
       const publishEdits = linkEdit ? [...edits.filter(edit => edit.id !== linkEdit.id), linkEdit] : edits;
       if (!bare) {
         if (output.byteLength > maxPublishBytes) throw new Error('Published PDFs must be 4 MB or smaller.');
-        const response = await fetch('/api/permits?upload=' + newId, {
+        const includeQr = byId('print-share-qr').checked;
+        const response = await fetch('/api/permits?upload=' + newId + (includeQr ? '&qr=1' : ''), {
           method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: output,
         });
         if (!response.ok) throw new Error(await responseError(response, 'Publishing failed.'));
+        ({ link } = await response.json());
       }
       const qr = await qrData(link);
       if (linkEdit) {

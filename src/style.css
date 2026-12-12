@@ -95,6 +95,7 @@ svg { width: 18px; height: 18px; flex-shrink: 0; vertical-align: middle; stroke-
 .file-symbol { display: grid; place-items: center; color: var(--purple); background: var(--wash); width: 32px; height: 36px; border-radius: 7px; }
 .file-name { font-size: 12.5px; line-height: 1.5; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .left-section > .button + .button { margin-top: 6px; }
+.stirling-controls { display: grid; gap: 4px; margin-top: 6px; }
 .tool-section { border-bottom: 0; }
 .tool {
   background: transparent;
@@ -259,6 +260,8 @@ dialog::backdrop { background: #22213a77; }
 .dialog-heading, .share-url-row { display: flex; justify-content: space-between; gap: 9px; }
 dialog h2 { margin-top: 11px; margin-bottom: 6px; font-size: 23px; letter-spacing: -.025em; }
 dialog form > .button { margin-top: 17px; }
+.check-label { display: flex; align-items: center; gap: 7px; margin: 16px 0 0; font-weight: 400; }
+.check-label input { accent-color: var(--purple); width: 17px; height: 17px; margin: 0; }
 #share-qr { display: block; margin: 10px auto 16px; border: 1px solid var(--rule); border-radius: 9px; }
 .share-url-row .icon-button { background: var(--wash); width: 41px; height: 42px; }
 .share-url-row input { text-overflow: ellipsis; }
@@ -287,6 +290,8 @@ dialog form > .button { margin-top: 17px; }
   .left-section { display: flex; gap: 7px; align-items: center; border: 0; padding: 0; }
   .left-section > .button { width: auto; }
   .left-section > .button + .button { margin-top: 0; }
+  .stirling-controls { display: flex; flex-wrap: wrap; margin-top: 0; }
+  .stirling-controls .button { width: auto; }
   .left-section h2, .file-card { display: none; }
   .tool { width: auto; gap: 4px; padding: 6px; min-height: 38px; }
   .tool + .tool { margin: 0; }

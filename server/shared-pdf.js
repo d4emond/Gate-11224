@@ -1,19 +1,20 @@
 import { PDFDict, PDFDocument, PDFName, StandardFonts, concatTransformationMatrix, popGraphicsState, pushGraphicsState, rgb } from 'pdf-lib';
+import QRCode from 'qrcode';
 
 const label = 'USER-SHARED COPY';
 const verification = 'Verify official documents with the original issuer.';
 const footerHeight = 29;
 
-function pageFooter({ x, y, width, height }, rotation) {
+function pageFooter({ x, y, width, height }, rotation, strip) {
   switch (rotation) {
     case 90:
-      return { box: { x, y, width: width + footerHeight, height }, matrix: [0, 1, -1, 0, x + width + footerHeight, y], width: height };
+      return { box: { x, y, width: width + strip, height }, matrix: [0, 1, -1, 0, x + width + strip, y], width: height };
     case 180:
-      return { box: { x, y, width, height: height + footerHeight }, matrix: [-1, 0, 0, -1, x + width, y + height + footerHeight], width };
+      return { box: { x, y, width, height: height + strip }, matrix: [-1, 0, 0, -1, x + width, y + height + strip], width };
     case 270:
-      return { box: { x: x - footerHeight, y, width: width + footerHeight, height }, matrix: [0, -1, 1, 0, x - footerHeight, y + height], width: height };
+      return { box: { x: x - strip, y, width: width + strip, height }, matrix: [0, -1, 1, 0, x - strip, y + height], width: height };
     default:
-      return { box: { x, y: y - footerHeight, width, height: height + footerHeight }, matrix: [1, 0, 0, 1, x, y - footerHeight], width };
+      return { box: { x, y: y - strip, width, height: height + strip }, matrix: [1, 0, 0, 1, x, y - strip], width };
   }
 }
 
@@ -28,7 +29,7 @@ function visibleBox(media, crop) {
   return { x, y, width, height };
 }
 
-export async function makeSharedPdf(bytes) {
+export async function makeSharedPdf(bytes, shareUrl) {
   const document = await PDFDocument.load(bytes, { updateMetadata: false });
   document.catalog.delete(PDFName.of('OpenAction'));
   document.catalog.delete(PDFName.of('AA'));
@@ -39,11 +40,18 @@ export async function makeSharedPdf(bytes) {
   ]);
   const pages = document.getPages();
   if (!pages.length) throw new Error('The PDF has no pages.');
-  for (const page of pages) {
+  const shareQr = shareUrl
+    ? await document.embedPng(await QRCode.toDataURL(shareUrl, { margin: 4, scale: 5, errorCorrectionLevel: 'M' }))
+    : null;
+  for (const [index, page] of pages.entries()) {
     page.node.delete(PDFName.of('AA'));
     const media = page.getMediaBox();
     const rotation = (page.getRotation().angle + 360) % 360;
-    const { box, matrix, width } = pageFooter(visibleBox(media, page.getCropBox()), rotation);
+    const crop = visibleBox(media, page.getCropBox());
+    const pageWidth = rotation === 90 || rotation === 270 ? crop.height : crop.width;
+    const qrSize = index === 0 && shareQr ? Math.min(104, pageWidth * .32) : 0;
+    const strip = Math.max(footerHeight, qrSize + 14);
+    const { box, matrix, width } = pageFooter(crop, rotation, strip);
     const left = Math.min(media.x, box.x);
     const bottom = Math.min(media.y, box.y);
     const right = Math.max(media.x + media.width, box.x + box.width);
@@ -51,13 +59,17 @@ export async function makeSharedPdf(bytes) {
     page.setMediaBox(left, bottom, right - left, top - bottom);
     page.setCropBox(box.x, box.y, box.width, box.height);
     page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...matrix));
-    page.drawRectangle({ x: 0, y: 0, width, height: footerHeight, color: rgb(.15, .13, .26) });
+    page.drawRectangle({ x: 0, y: 0, width, height: strip, color: rgb(.15, .13, .26) });
     const padding = Math.min(10, width / 10);
-    const textWidth = width - 2 * padding;
+    const textWidth = width - 2 * padding - (qrSize ? qrSize + padding : 0);
     const labelSize = Math.min(9, textWidth / bold.widthOfTextAtSize(label, 1));
     const verificationSize = Math.min(7.5, textWidth / regular.widthOfTextAtSize(verification, 1));
-    page.drawText(label, { x: padding, y: 16, size: labelSize, font: bold, color: rgb(1, 1, 1) });
-    page.drawText(verification, { x: padding, y: 5, size: verificationSize, font: regular, color: rgb(.86, .83, .96) });
+    const textBase = (strip - footerHeight) / 2;
+    page.drawText(label, { x: padding, y: textBase + 16, size: labelSize, font: bold, color: rgb(1, 1, 1) });
+    page.drawText(verification, { x: padding, y: textBase + 5, size: verificationSize, font: regular, color: rgb(.86, .83, .96) });
+    if (qrSize) page.drawImage(shareQr, {
+      x: width - padding - qrSize, y: (strip - qrSize) / 2, width: qrSize, height: qrSize,
+    });
     page.pushOperators(popGraphicsState());
   }
   return document.save({ updateFieldAppearances: false });

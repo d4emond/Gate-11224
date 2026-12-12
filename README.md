@@ -23,8 +23,14 @@ Local links open on the computer running the app. Published test copies live in 
 
 - In the event template, click a text field and type on the page. Enter an event name before publishing. Press **Enter** to apply a field or **Esc** to cancel. For an uploaded PDF, choose **Replace text** or **Replace QR code**, then drag a box around the region. Apply each replacement before publishing.
 - To annotate an uploaded PDF, choose **Add note**, then click the page or drag a box. Apply the note to save it onto the PDF. Select a placed note to edit or remove it.
-- **Publish link** creates a direct PDF link. The event template includes a QR that opens that exact PDF. Publications from uploads include a shared-copy footer on every page.
+- **Publish link** creates a direct PDF link. The event template includes a QR that opens that exact PDF. Publications from uploads include a shared-copy footer on every page. Enable **Add a sharing QR to the first page** to print a separate QR for the published URL.
 - Copy the link or choose **Save QR** to share the code as an image. The link opens the PDF in the recipient’s browser.
 - **Download PDF** saves the current edited document. Publishing a later edit creates a new link. To remove a published copy in Vercel Blob, use `event-permits/<id>.pdf` for an event template, `shared-pdfs/<id>.pdf` for a direct upload, or `permits/<id>.pdf` for an older viewer link.
 
 Editing leaves the input PDF intact. For uploaded PDFs, text and QR replacements cover the existing content visually, so the original information can remain recoverable in the exported or published PDF. Use an already redacted source when you need that information removed. The editor accepts unlocked PDFs up to 32 MB. Published uploads are limited to 4 MB. Guests with the link can access the PDF bytes. Save a local PDF before leaving if you want to continue working on a draft.
+
+## Connect a private Stirling PDF server
+
+**Open Stirling PDF** opens the local editor at `http://127.0.0.1:5318/`. Start it on this computer before opening it from Permit Studio. If you run Stirling PDF on another server, select **Change Stirling server** and save its HTTPS base URL. The browser remembers the URL on this device. Export your edited file from Stirling and choose it in Permit Studio to publish it.
+
+[Stirling PDF server setup](https://docs.stirlingpdf.com/Server/Install/Docker/)
