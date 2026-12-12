@@ -1,5 +1,3 @@
-import { exportPdf, makeSample, qrData, sampleName, sampleRegions } from './pdf.js';
-import { openPdf, renderPage } from './pdf-preview.js';
 import { maxPublishBytes } from '../shared/limits.js';
 import { brand, byId, icon, responseError, status } from './ui.js';
 import { setupStirling, stirlingDialog, stirlingLauncher } from './stirling.js';
@@ -268,6 +266,7 @@ export async function startEditor(root) {
       const availableHeight = Math.max(510, stage.clientHeight - 72);
       const fitted = Math.min(availableWidth, availableHeight * viewport.width / viewport.height, 850);
       const displayWidth = fitted * zoom;
+      const { renderPage } = await import('./pdf-preview.js');
       await renderPage(documentPdf, index, canvas, displayWidth);
       if (current !== renderNumber) return;
       paper.style.width = displayWidth + 'px';
@@ -281,7 +280,8 @@ export async function startEditor(root) {
     }
   }
 
-  async function load(newBytes, name, sample = false) {
+  async function load(newBytes, name, templateFields = []) {
+    const { openPdf } = await import('./pdf-preview.js');
     const next = await openPdf(newBytes);
     ++renderNumber;
     if (preview) await preview.destroy();
@@ -291,7 +291,7 @@ export async function startEditor(root) {
     output = newBytes;
     bytes = newBytes;
     filename = name;
-    presets = sample ? sampleRegions.map(field => ({ ...field, fixed: true })) : [];
+    presets = templateFields.map(field => ({ ...field, fixed: true }));
     edits = [];
     history = [];
     page = 1;
@@ -309,13 +309,16 @@ export async function startEditor(root) {
 
   async function refresh(nextEdits) {
     let nextBytes = bytes;
+    let nextPreview = null;
     if (nextEdits.length) {
+      const { exportPdf, makeSample } = await import('./pdf.js');
+      const { openPdf } = await import('./pdf-preview.js');
       const qr = nextEdits.find(edit => edit.kind === 'qr');
       nextBytes = nextEdits.every(edit => edit.fixed)
         ? await makeSample(eventFields(nextEdits), qr?.value, qr?.published)
         : await exportPdf(bytes, original, nextEdits);
+      nextPreview = await openPdf(nextBytes);
     }
-    const nextPreview = nextEdits.length ? await openPdf(nextBytes) : null;
     const previous = preview;
     preview = nextPreview;
     output = nextBytes;
@@ -346,8 +349,10 @@ export async function startEditor(root) {
   byId('note-tool').addEventListener('click', () => select(null, 'note'));
   byId('color').addEventListener('input', event => { byId('color-name').textContent = event.target.value.toUpperCase(); });
   for (const id of ['open-file', 'choose-pdf']) byId(id).addEventListener('click', () => byId('file').click());
-  byId('new-permit').addEventListener('click', () => work(
-    async () => load(await makeSample(), sampleName, true), byId('preview-status')));
+  byId('new-permit').addEventListener('click', () => work(async () => {
+    const { makeSample, sampleName, sampleRegions } = await import('./pdf.js');
+    await load(await makeSample(), sampleName, sampleRegions);
+  }, byId('preview-status')));
   byId('file').addEventListener('change', event => {
     const file = event.target.files[0];
     event.target.value = '';
@@ -531,6 +536,7 @@ export async function startEditor(root) {
         if (!response.ok) throw new Error(await responseError(response, 'Publishing failed.'));
         ({ link } = await response.json());
       }
+      const { qrData } = await import('./pdf.js');
       const qr = await qrData(link);
       if (linkEdit) {
         try {
